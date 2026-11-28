@@ -105,7 +105,7 @@ function extractSkills(goal) {
 function searchCandidates(users, meId, skills, minScore = 0) {
   return rankUsers(users, skills, { excludeIds: new Set([meId]), limit: 8, minScore })
 }
-
+  
 const FOCUS = {
   react: ['build the main React demo screen', 'handle loading, empty, and error states in React', 'connect the React screens with navigation', 'test the main React user flow'],
   backend: ['build the API endpoint for the main demo flow', 'validate API inputs and handle errors'],

@@ -1,14 +1,13 @@
 import { useState } from 'react'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { FormEvent } from 'react'
-import { AlertCircle, CheckCircle2, Search, Send, ShieldCheck, SlidersHorizontal, Users } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Mic, Search, Send, ShieldCheck, SlidersHorizontal, Users } from 'lucide-react'
 import { api } from '../api.ts'
 import type { DraftInvite, PlanResponse } from '../types.ts'
 import { Avatar, EmptyState, MatchMeter, PageHeader } from '../components/ui.tsx'
-import { Capacitor, registerPlugin } from '@capacitor/core';
 
-const VoiceGoal = registerPlugin<{
-  dictate(): Promise<{ text: string }>
-}>('VoiceGoal')
+const VoiceGoal = registerPlugin<{ dictate(): Promise<{ text: string }> }>('VoiceGoal')
+
 const PRESETS = [
   'Build my team for a fintech hack (need React + backend + pitch)',
   'Looking for Python + ML + UI/UX teammates for an education app',
@@ -31,21 +30,30 @@ export default function Agent() {
   const [done, setDone] = useState<number | null>(null)
   const [err, setErr] = useState('')
 
-  const [listening, setListening] = useState(false)
+  const [dictating, setDictating] = useState(false)
+  const [voiceStatus, setVoiceStatus] = useState('')
 
-async function dictateGoal() {
-  setListening(true)
-  setErr('')
-
-  try {
-    const { text } = await VoiceGoal.dictate()
-    if (text.trim()) setGoal(text.trim())
-  } catch (error) {
-    setErr(error instanceof Error ? error.message : 'Voice input failed. You can type your goal.')
-  } finally {
-    setListening(false)
+  async function dictateGoal() {
+    if (dictating || busy) return
+    setDictating(true)
+    setVoiceStatus('')
+    try {
+      const { text } = await VoiceGoal.dictate()
+      const transcript = text.trim()
+      if (transcript) {
+        setGoal(current => !current.trim() || PRESETS.includes(current)
+          ? transcript
+          : current.trimEnd() + ' ' + transcript)
+        setVoiceStatus('Review your goal before finding teammates.')
+      } else {
+        setVoiceStatus('No speech captured. Try again or type your goal.')
+      }
+    } catch {
+      setVoiceStatus('Could not start speech input. Check that a speech recognition app is enabled, or type your goal.')
+    } finally {
+      setDictating(false)
+    }
   }
-}
 
   async function run(e?: FormEvent) {
     e?.preventDefault()
@@ -101,15 +109,11 @@ async function dictateGoal() {
             required
           />
           {Capacitor.getPlatform() === 'android' && (
-            <button
-              type="button"
-              className="btn soft small"
-              disabled={listening || busy}
-              onClick={() => void dictateGoal()}
-            >
-              {listening ? 'Listening…' : 'Speak goal'}
+            <button className="badge" type="button" onClick={() => void dictateGoal()} disabled={dictating || busy}>
+              <Mic size={16} /> {dictating ? 'Listening…' : 'Speak goal'}
             </button>
           )}
+          {voiceStatus && <span className="muted" role="status">{voiceStatus}</span>}
         </div>
 
         <div className="scroller" role="region" aria-label="Quick goal ideas">
@@ -161,7 +165,7 @@ async function dictateGoal() {
           <ShieldCheck size={15} /> Nothing is sent until you edit and approve.
         </div>
 
-        <button className="btn full" type="submit" disabled={busy || !goal.trim()}>
+        <button className="btn full" type="submit" disabled={busy || dictating || !goal.trim()}>
           <Search size={17} /> {busy ? 'Searching teammates...' : 'Find teammates'}
         </button>
       </form>
