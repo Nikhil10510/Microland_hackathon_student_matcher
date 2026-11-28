@@ -11,7 +11,7 @@ Given a goal, use search_profiles to find candidates, then call submit_plan once
 Rules:
 - For skills_needed and search_profiles, use concise canonical skill names that match student profiles (e.g. "React", "Python", "Flask", "Node", "Pitch", "Figma", "ML", "UI/UX", "Fintech", "Flutter", "Firebase").
 - Only recommend users returned by search_profiles; every match needs a specific one-sentence 'why' based on their skills/availability.
-- Draft short, friendly intro messages, suggest a role split, and 3-4 next steps.
+- Give each candidate a distinct, concrete deliverable tied to a requested skill they list. When two candidates share a skill, divide the work within that skill. In each invite, briefly name the project, mention the relevant skill, and ask whether the recipient wants to take the proposed task. Never invent experience or availability. Suggest 3-4 next steps.
 - Never claim a message was sent - the user must approve first.`
 
 const TOOLS = [
@@ -81,10 +81,50 @@ function searchCandidates(users, meId, skills, minScore = 0) {
   return rankUsers(users, skills, { excludeIds: new Set([meId]), limit: 8, minScore })
 }
 
-function draftMsg(me, match, goal) {
-  const first = match.user.name.split(' ')[0]
-  const skills = match.user.skills.slice(0, 3).join(', ')
-  return `Hi ${first}! I'm ${me.name}. I'm putting a team together: "${goal.slice(0, 90)}". Your skills (${skills}) look like a great fit. Want to join us?`
+const FOCUS = {
+  react: ['build the main React demo screen', 'handle loading, empty, and error states in React', 'connect the React screens with navigation', 'test the main React user flow'],
+  backend: ['build the API endpoint for the main demo flow', 'validate API inputs and handle errors'],
+  pitch: ['write the opening problem statement for the pitch', 'turn the demo flow into a short presentation'],
+  python: ['implement the core Python workflow', 'write sample inputs and tests for the Python workflow'],
+  ml: ['build a baseline model for the demo', 'evaluate the model on example cases'],
+  'ui/ux': ['map the main user journey', 'check the prototype for usability issues'],
+  figma: ['design the main screen in Figma', 'link the Figma screens into a clickable demo'],
+  flutter: ['build the main Flutter screen', 'wire up navigation in Flutter'],
+  firebase: ['set up data storage for the demo in Firebase', 'connect the demo to Firebase queries'],
+}
+
+function projectTopic(goal) {
+  const subject = goal.trim().match(/\bfor\s+(.+?)(?:\s*\(need\b|[.!?]?$)/i)?.[1]
+  return subject ? subject.replace(/\bhack$/i, 'hackathon') : ''
+}
+
+function proposeWork(matches, skills, goal, sender) {
+  const used = new Map()
+  const roles = []
+  const drafts = []
+  const topic = projectTopic(goal)
+  for (const { user } of matches) {
+    const level = new Map(user.skill_levels.map(s => [s.name.toLowerCase(), s.level]))
+    const count = skill => used.get(skill) || 0
+    const applicable = skills.filter(s => level.has(s.toLowerCase()))
+    applicable.sort((a, b) => count(a) - count(b) || level.get(b.toLowerCase()) - level.get(a.toLowerCase()))
+    const skill = applicable[0]
+    if (!skill) continue
+    const index = count(skill)
+    used.set(skill, index + 1)
+    const tasks = FOCUS[skill.toLowerCase()] || []
+    const alternatives = [
+      `prototype the demo's ${skill} component`, `test the ${skill} component with sample inputs`,
+      `check how the ${skill} work fits into the end-to-end demo`, `prepare a walkthrough of the ${skill} work`,
+    ]
+    const task = tasks[index] || alternatives[index]
+    roles.push({ role: skill + ' contributor', who: user.name, tasks: task[0].toUpperCase() + task.slice(1) + '.' })
+    const intro = topic ? `I'm teaming up for ${topic}.` : `My project goal is “${goal.trim()}”.`
+    const availability = user.availability ? ` You listed “${user.availability}” as your availability. Would that still work?` : ''
+    const body = `Hi ${user.name.split(' ')[0]}, I'm ${sender}. ${intro} I saw ${skill} on your profile. Would you like to ${task}?${availability}`
+    drafts.push({ to_user_id: user.id, body })
+  }
+  return { role_split: roles, drafts }
 }
 
 export function fallbackPlan(me, users, goal, minPct = 0) {
@@ -92,17 +132,11 @@ export function fallbackPlan(me, users, goal, minPct = 0) {
   const foundSkills = extractSkills(goal)
   const skills = foundSkills.length ? foundSkills : ['React', 'Python']
   const matches = searchCandidates(users, me.id, skills, minScore).slice(0, 4)
-  const role_split = matches.map((m) => ({
-    role: `${m.user.skills[0] || 'Member'} lead`,
-    who: m.user.name,
-    tasks: m.why,
-  }))
   return {
     skills_needed: skills,
     min_pct: minPct,
     matches,
-    role_split,
-    drafts: matches.map((m) => ({ to_user_id: m.user.id, body: draftMsg(me, m, goal) })),
+    ...proposeWork(matches, skills, goal, me.name),
     next_steps: matches.length
       ? [
           'Approve the intro messages above',
