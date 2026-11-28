@@ -7,6 +7,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(VoiceGoalPlugin.class);
         super.onCreate(savedInstanceState);
         final boolean pushReady =
             getResources().getIdentifier("google_app_id", "string", getPackageName()) != 0;
